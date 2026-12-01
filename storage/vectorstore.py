@@ -1,3 +1,4 @@
+import threading
 import numpy as np
 import config
 from llm import embedder
@@ -7,9 +8,11 @@ class MemoryVectorStore:
     def __init__(self):
         # uid -> list of dicts: {"text", "section", "page", "paper_id", "vector"}
         self._store = {}
+        self._lock = threading.Lock()
 
     def paper_indexed(self, uid):
-        return uid in self._store and len(self._store[uid]) > 0
+        with self._lock:
+            return uid in self._store and len(self._store[uid]) > 0
 
     def add_chunks(self, uid, chunks):
         if not chunks or self.paper_indexed(uid):
@@ -38,7 +41,8 @@ class MemoryVectorStore:
                 "paper_id": uid,
                 "vector": vec,
             })
-        self._store[uid] = stored
+        with self._lock:
+            self._store[uid] = stored
 
     def retrieve(self, uid, query, k=3):
         chunks = self._store.get(uid, [])

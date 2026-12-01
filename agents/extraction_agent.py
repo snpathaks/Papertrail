@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from rapidfuzz import fuzz
 import config
 from llm import ask_structured
@@ -69,19 +70,27 @@ def extract_papers(state):
     selected = state.get("selected", [])
     total = len(selected)
     cb = state.get("progress_callback")
-    extracted = []
+    extracted = [None] * total
     issues = []
 
-    for idx, p in enumerate(selected, 1):
-        if cb:
-            cb(f"Extracting {idx}/{total}")
-        rec = extract_one(p)
-        extracted.append(rec)
-        if rec.get("pdf_fallback"):
+    if total:
+        done_count = 0
+        with ThreadPoolExecutor(max_workers=min(4, total)) as ex:
+            future_to_idx = {ex.submit(extract_one, p): i for i, p in enumerate(selected)}
+            for fut in as_completed(future_to_idx):
+                idx = future_to_idx[fut]
+                rec = fut.result()
+                extracted[idx] = rec
+                done_count += 1
+                if cb:
+                    cb(f"Extracting {done_count}/{total}")
+
+    for idx, rec in enumerate(extracted, 1):
+        if rec and rec.get("pdf_fallback"):
             issues.append({
                 "ref": rec.get("ref", f"P{idx}"),
                 "title": rec.get("title", ""),
                 "reason": rec.get("fallback_reason", "Abstract-only fallback")
             })
 
-    return {"extracted": extracted, "issues": issues}
+    return {"extracted": [r for r in extracted if r is not None], "issues": issues}

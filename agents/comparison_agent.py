@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from llm import ask_structured, ask_text
 from schemas import ClusterLabel
 from tools.cluster import cluster_texts
@@ -15,13 +16,16 @@ def compare_papers(state):
     for p, c in zip(papers, labels):
         p["cluster"] = c
 
-    names = {}
-    for c in sorted(set(labels)):
+    def _name_cluster(c):
         members = [p["method"] for p in papers if p["cluster"] == c]
         out = ask_structured(ClusterLabel,
             "Give a 2-4 word name for the approach family shared by these methods:\n- "
             + "\n- ".join(members))
-        names[c] = out.name if out else f"Group {c + 1}"
+        return c, (out.name if out else f"Group {c + 1}")
+
+    cluster_ids = sorted(set(labels))
+    with ThreadPoolExecutor(max_workers=max(1, len(cluster_ids))) as ex:
+        names = dict(ex.map(_name_cluster, cluster_ids))
 
     rows = [{"ref": p["ref"], "title": p["title"], "year": p["year"],
              "approach": names[p["cluster"]], "method": p["method"],

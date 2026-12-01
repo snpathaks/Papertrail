@@ -1,5 +1,6 @@
 import re
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 from llm import ask_structured
 from schemas import GapExplanation
@@ -100,26 +101,32 @@ def find_candidates(papers, names):
                     "papers": refs})
     return sorted(cands, key=lambda c: PRIORITY[c["type"]])[:8]
 
+def _explain_gap(args):
+    c, n_papers = args
+    out = ask_structured(GapExplanation,
+        f"Finding computed from {n_papers} papers: {c['finding']}\n"
+        f"Related papers: {', '.join(c['papers']) or 'none'}\n"
+        "Explain in 2 sentences why this is a research gap and propose ONE concrete research "
+        "question. Do not invent facts beyond the finding.")
+    ratio = len(c["papers"]) / max(1, n_papers)
+    conf = "high" if ratio >= 0.5 else "medium" if ratio >= 0.3 else "low"
+    if c["type"] in ("evaluation", "coverage") and conf == "high":
+        conf = "medium"   # absence of evidence is weaker evidence
+    if c["type"] == "contradiction":
+        conf = "high"
+    exp = out.explanation if (out and out.explanation) else f"The identified pattern indicates an underexplored dimension regarding {c['finding']}."
+    rq = out.research_question if (out and out.research_question) else f"How can future models effectively address {c['finding']}?"
+    return {"type": c["type"], "finding": c["finding"],
+            "explanation": exp,
+            "research_question": rq,
+            "evidence_papers": c["papers"], "confidence": conf}
+
 def analyze_gaps(state):
     papers = state["extracted"]
     names = state["comparison"]["approach_names"]
-    gaps = []
-    for c in find_candidates(papers, names):
-        out = ask_structured(GapExplanation,
-            f"Finding computed from {len(papers)} papers: {c['finding']}\n"
-            f"Related papers: {', '.join(c['papers']) or 'none'}\n"
-            "Explain in 2 sentences why this is a research gap and propose ONE concrete research "
-            "question. Do not invent facts beyond the finding.")
-        ratio = len(c["papers"]) / max(1, len(papers))
-        conf = "high" if ratio >= 0.5 else "medium" if ratio >= 0.3 else "low"
-        if c["type"] in ("evaluation", "coverage") and conf == "high":
-            conf = "medium"   # absence of evidence is weaker evidence
-        if c["type"] == "contradiction":
-            conf = "high"
-        exp = out.explanation if (out and out.explanation) else f"The identified pattern indicates an underexplored dimension regarding {c['finding']}."
-        rq = out.research_question if (out and out.research_question) else f"How can future models effectively address {c['finding']}?"
-        gaps.append({"type": c["type"], "finding": c["finding"],
-                     "explanation": exp,
-                     "research_question": rq,
-                     "evidence_papers": c["papers"], "confidence": conf})
+    cands = find_candidates(papers, names)
+    if not cands:
+        return {"gaps": []}
+    with ThreadPoolExecutor(max_workers=min(4, len(cands))) as ex:
+        gaps = list(ex.map(_explain_gap, [(c, len(papers)) for c in cands]))
     return {"gaps": gaps}
