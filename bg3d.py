@@ -84,5 +84,4 @@ if (!P.__ptBg) {
 
 def background_3d():
     """Call once per run, after st.set_page_config()."""
-    components.html(_JS.replace("__NODES__", str(NODES)), height=0)
-    st.iframe(_JS.replace("__NODES__", str(NODES)), height=0, scrolling=False)
+    st.iframe(_JS.replace("__NODES__", str(NODES)), height=0)
