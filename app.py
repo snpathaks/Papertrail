@@ -3,8 +3,9 @@ import streamlit as st
 
 # Environment / secrets bridge (must remain at top, before config/llm imports)
 try:
-    for k in ("LLM_PROVIDER", "LLM_MODEL", "GROQ_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
-              "CONTACT_EMAIL", "VECTOR_BACKEND"):
+    for k in ("LLM_PROVIDER", "LLM_MODEL", "GROQ_API_KEY", "GROQ_MODEL",
+              "GOOGLE_API_KEY", "GEMINI_API_KEY", "GEMINI_MODEL",
+              "CONTACT_EMAIL", "VECTOR_BACKEND", "FASTEMBED_MODEL"):
         if k in st.secrets:
             os.environ[k] = str(st.secrets[k])
 except Exception:
@@ -14,7 +15,7 @@ import json
 from datetime import datetime
 import pandas as pd
 import config
-from export import render_review, to_bibtex
+from export import render_review, to_bibtex, to_datasets_pdf
 from ui import (splash, warmup, pipeline_tracker, stat_cards, badge, paper_card,
                 inject_theme_css, stretch)
 
@@ -281,6 +282,12 @@ if "result" in st.session_state:
             st.markdown("### Datasets Shared Across Papers")
             st.info(", ".join(f"**{d}** ({', '.join(v) if isinstance(v, list) else v})"
                               for d, v in shared.items()))
+
+        stretch(st.download_button, "📄 Download Datasets Form (.pdf)",
+                data=to_datasets_pdf(extracted, query=r.get("query", r.get("topic", "")),
+                                     shared_datasets=shared),
+                file_name=f"datasets_form_{datetime.now().strftime('%Y%m%d')}.pdf",
+                mime="application/pdf")
 
     # 3. Gaps
     with tabs[2]:

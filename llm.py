@@ -87,8 +87,10 @@ def ask_structured(schema, prompt, retries=3, base_delay=2.0):
         except Exception:
             return None
 
-    # Ensure prompt mentions JSON for json_mode
-    json_prompt = prompt if "json" in prompt.lower() else f"{prompt}\nReturn valid JSON adhering to the schema."
+    # Ensure prompt mentions JSON and exact schema keys for json_mode
+    fields = ", ".join(schema.model_fields.keys()) if hasattr(schema, "model_fields") else ""
+    schema_hint = f"Required JSON keys: {fields}." if fields else ""
+    json_prompt = prompt if "json" in prompt.lower() else f"{prompt}\nReturn valid JSON. {schema_hint}"
 
     for attempt in range(retries + 1):
         try:
@@ -108,7 +110,8 @@ def ask_structured(schema, prompt, retries=3, base_delay=2.0):
                     except Exception:
                         pass
             if attempt < retries:
-                time.sleep(base_delay * (attempt + 1))
+                delay = (10.0 * (attempt + 1)) if is_rate_limit(e) else (base_delay * (attempt + 1))
+                time.sleep(delay)
                 continue
             break
     return None
@@ -126,11 +129,14 @@ def ask_text(prompt, retries=3, base_delay=2.0):
                 return out
             # If empty output, pause and retry
             if attempt < retries:
-                time.sleep(base_delay * (attempt + 1))
+                delay = (10.0 * (attempt + 1)) if is_rate_limit(e) else (base_delay * (attempt + 1))
+                time.sleep(delay)
                 continue
         except Exception as e:
+            print(f"[ask_text error attempt {attempt+1}]: {e}")
             if attempt < retries:
-                time.sleep(base_delay * (attempt + 1))
+                delay = (10.0 * (attempt + 1)) if is_rate_limit(e) else (base_delay * (attempt + 1))
+                time.sleep(delay)
                 continue
             break
     return ""
